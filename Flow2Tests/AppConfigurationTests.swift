@@ -35,6 +35,37 @@ final class AppConfigurationTests: XCTestCase {
         }
     }
 
+    func testSavedSpaceShortcutsRemainExplicitChoices() throws {
+        let configuration = try decode("""
+        {
+          "configVersion": 11,
+          "translateHotKey": { "keyCode": 49, "keyDisplay": "Space", "modifiers": 4 },
+          "dictateHotKey": { "keyCode": 49, "keyDisplay": "Space", "modifiers": 6 }
+        }
+        """)
+        XCTAssertEqual(configuration.translateHotKey, .controlSpace)
+        XCTAssertEqual(configuration.dictateHotKey, .controlOptionSpace)
+    }
+
+    func testAdditionalShortcutsKeepOriginalBindingsAndCanBeDisabledSeparately() throws {
+        var configuration = try decode(#"{ "configVersion": 11 }"#)
+        XCTAssertEqual(configuration.hotKeyBindings, [
+            HotKeyBinding(shortcut: .controlOptionSpace, mode: .dictate),
+            HotKeyBinding(shortcut: .controlSpace, mode: .translate),
+            HotKeyBinding(shortcut: .optionCommandSpace, mode: .smart),
+            HotKeyBinding(shortcut: .rightControl, mode: .dictate),
+            HotKeyBinding(shortcut: .rightShift, mode: .translate)
+        ])
+        configuration.rightControlDictation = false
+        configuration.dictateHotKey = .shiftCommandSpace
+        let restored = try JSONDecoder().decode(AppConfiguration.self, from: JSONEncoder().encode(configuration))
+        XCTAssertEqual(restored.shortcutLabel(for: .dictate), "⇧⌘Space")
+        XCTAssertEqual(restored.shortcutLabel(for: .translate), "⌃Space or Right Shift")
+        XCTAssertEqual(configuration, restored)
+        configuration.rightShiftTranslation = false
+        XCTAssertEqual(configuration.hotKeyBindings.count, 3)
+    }
+
     func testTranslatingMainShortcutBecomesTheTranslateMode() throws {
         let configuration = try decode("""
         {
@@ -61,7 +92,7 @@ final class AppConfigurationTests: XCTestCase {
         """)
 
         XCTAssertEqual(configuration.dictateHotKey, .controlSpace)
-        XCTAssertEqual(configuration.translateHotKey, .controlOptionSpace)
+        XCTAssertEqual(configuration.translateHotKey, .shiftCommandSpace)
     }
 
     /// The second shortcut used to be opt-in. Both modes exist unconditionally now, so a disabled
@@ -140,7 +171,11 @@ final class AppConfigurationTests: XCTestCase {
     /// `allCases` is what the Settings picker lists, so a retired model reaching it would offer a
     /// model the app no longer intends to send.
     func testOnlyCurrentModelsAreOfferedForSelection() {
-        XCTAssertEqual(TranslationModelPreset.allCases, [.gpt6Luna, .gpt61Sol, .gpt6Sol, .gpt6Astra])
+        XCTAssertEqual(TranslationModelPreset.latest.map(\.rawValue),
+                       ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"])
+        XCTAssertEqual(TranslationModelPreset.previous.map(\.rawValue),
+                       ["gpt-6.1-sol", "gpt-6-sol", "gpt-6.2-astra", "gpt-6-astra"])
+        XCTAssertEqual(AppConfiguration.defaultTranslationModel, .gpt6Luna)
 
         for preset in TranslationModelPreset.allCases {
             XCTAssertEqual(preset.currentEquivalent, preset, "\(preset.rawValue) should be its own equivalent")
@@ -151,15 +186,14 @@ final class AppConfigurationTests: XCTestCase {
                       "the default must be selectable")
     }
 
-    func testGPT61SolSelectionSurvivesConfigurationRoundTrip() throws {
-        var configuration = AppConfiguration()
-        configuration.translationModel = .gpt61Sol
-
-        let data = try JSONEncoder().encode(configuration)
-        let restored = try JSONDecoder().decode(AppConfiguration.self, from: data)
-
-        XCTAssertEqual(restored.translationModel, .gpt61Sol)
-        XCTAssertEqual(restored.translationModel.rawValue, "gpt-6.1-sol")
+    func testEverySelectableModelSurvivesConfigurationRoundTrip() throws {
+        for preset in TranslationModelPreset.allCases {
+            var configuration = AppConfiguration()
+            configuration.translationModel = preset
+            let data = try JSONEncoder().encode(configuration)
+            let restored = try JSONDecoder().decode(AppConfiguration.self, from: data)
+            XCTAssertEqual(restored, configuration, preset.rawValue)
+        }
     }
 
     // MARK: - Languages

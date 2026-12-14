@@ -1,4 +1,10 @@
+import Carbon
 import Foundation
+
+struct HotKeyBinding: Equatable {
+    let shortcut: HotKeyShortcut
+    let mode: DictationMode
+}
 
 struct HotKeyModifiers: OptionSet, Codable, Hashable {
     let rawValue: UInt8
@@ -27,6 +33,18 @@ struct HotKeyShortcut: Codable, Equatable, Hashable {
     let keyCode: UInt32
     let modifiers: HotKeyModifiers
     let keyDisplay: String
+
+    static let rightControl = HotKeyShortcut(
+        keyCode: UInt32(kVK_RightControl), modifiers: [], keyDisplay: "Right Ctrl"
+    )
+
+    static let rightShift = HotKeyShortcut(
+        keyCode: UInt32(kVK_RightShift), modifiers: [], keyDisplay: "Right Shift"
+    )
+
+    var isStandaloneModifier: Bool {
+        self == .rightControl || self == .rightShift
+    }
 
     static let controlSpace = HotKeyShortcut(
         keyCode: 49,

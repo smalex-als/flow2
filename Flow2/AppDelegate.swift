@@ -4,7 +4,8 @@ import Carbon
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeyManagers: [GlobalHotKeyManager] = []
-    private var registeredShortcuts: [HotKeyShortcut]?
+    private var modifierMonitor: ModifierHotKeyMonitor?
+    private var registeredShortcuts: [HotKeyBinding]?
     private weak var viewModel: AppViewModel?
     private var configurationObserver: NSObjectProtocol?
     private var windowObservers: [NSObjectProtocol] = []
@@ -34,6 +35,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.updateActivationPolicy()
         Task { @MainActor in
             ApplicationInstaller.offerIfNeeded()
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // Retry if the user just enabled Accessibility in System Settings.
+        if modifierMonitor == nil && viewModel?.isRecording == false {
+            updateHotKeyRegistration()
         }
     }
 
@@ -75,40 +83,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateHotKeyRegistration() {
         guard let viewModel else { return }
 
-        let configuration = viewModel.configuration
-        // Both modes are always available: push-to-talk offers no way to state the intent after the
-        // fact, so the shortcut pressed is what picks between dictating and translating.
-        let requests: [(id: UInt32, shortcut: HotKeyShortcut, mode: DictationMode)] = [
-            (1, configuration.translateHotKey, .translate),
-            (2, configuration.dictateHotKey, .dictate),
-            (3, configuration.smartHotKey, .smart)
-        ]
+        let requests = viewModel.configuration.hotKeyBindings
 
         // Settings save on every edit, and tearing the hotkeys down while one is held would drop its
         // release event and leave a recording running. Unrelated changes must not touch them.
-        let shortcuts = requests.map(\.shortcut)
-        guard shortcuts != registeredShortcuts || hotKeyManagers.count != requests.count else { return }
-        registeredShortcuts = shortcuts
+        guard requests != registeredShortcuts || !viewModel.failedHotKeyModes.isEmpty else { return }
+        registeredShortcuts = requests
 
+        modifierMonitor?.unregister()
+        modifierMonitor = nil
         hotKeyManagers = []
 
         var statusParts: [String] = []
         var failedModes: Set<DictationMode> = []
 
-        for request in requests {
-            let manager = GlobalHotKeyManager(shortcut: request.shortcut, hotKeyID: request.id)
-            manager.onHotKeyPressed = { [weak viewModel] in
-                guard let viewModel else { return }
-                Task { @MainActor in
-                    await viewModel.startRecordingFromHotKey(mode: request.mode)
-                }
+        let press: (HotKeyBinding) -> Void = { [weak viewModel] binding in
+            Task { @MainActor in await viewModel?.startRecordingFromHotKey(binding) }
+        }
+        let release: (HotKeyShortcut, Bool) -> Void = { [weak viewModel] shortcut, discard in
+            Task { @MainActor in await viewModel?.stopRecordingFromHotKey(shortcut, discard: discard) }
+        }
+
+        let modifiers = requests.filter { $0.shortcut.isStandaloneModifier }
+        if !modifiers.isEmpty {
+            let monitor = ModifierHotKeyMonitor(bindings: modifiers, onPress: press, onRelease: release)
+            if monitor.register() {
+                modifierMonitor = monitor
+                statusParts += modifiers.map { "\($0.shortcut.displayName) \($0.mode.shortDescription)" }
+            } else {
+                failedModes.formUnion(modifiers.map(\.mode))
+                statusParts.append("Enable Accessibility for Flow2 to use single modifier shortcuts.")
             }
-            manager.onHotKeyReleased = { [weak viewModel] in
-                guard let viewModel else { return }
-                Task { @MainActor in
-                    await viewModel.stopRecordingFromHotKey()
-                }
+        }
+
+        for (index, request) in requests.enumerated() where !request.shortcut.isStandaloneModifier {
+            let manager = GlobalHotKeyManager(shortcut: request.shortcut, hotKeyID: UInt32(index + 1))
+            manager.onHotKeyPressed = { [weak self] in
+                // Carbon can claim a combination before the event monitors see its keyDown.
+                self?.modifierMonitor?.handle(.interrupted)
+                press(request)
             }
+            manager.onHotKeyReleased = { release(request.shortcut, false) }
 
             do {
                 try manager.register()

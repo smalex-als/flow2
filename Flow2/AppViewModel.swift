@@ -94,14 +94,11 @@ enum DictationMode: String, Codable, CaseIterable, Identifiable, Equatable {
     }
 }
 
-enum AppWorkflowPhase: Equatable {
+enum RecordingPhase: Equatable {
     case idle
     case startingRecording
     case recording
     case finalizingRecording
-    case transcribing
-    case translating
-    case inserting
 }
 
 @MainActor
@@ -110,8 +107,9 @@ final class AppViewModel: ObservableObject {
 
     @Published var configuration = AppConfiguration()
     @Published var transcript = ""
-    @Published var statusText = "Ready"
-    @Published private(set) var workflowPhase: AppWorkflowPhase = .idle
+    @Published private var lastStatus = "Ready"
+    @Published private var pendingWork: [() async -> Void] = []
+    @Published private(set) var recordingPhase: RecordingPhase = .idle
     @Published var isShowingMissingKeyAlert = false
     @Published var settingsError: String?
     @Published var hotKeyStatus = "Hotkey not registered"
@@ -129,18 +127,20 @@ final class AppViewModel: ObservableObject {
     private let historyStore: TranscriptHistoryStore
     private let translate: (TranslationRequest, String) async throws -> String
     private let performInsertion: (String, NSRunningApplication?) async throws -> String
-    private let statisticsStore = DictationStatisticsStore()
+    private let statisticsStore: DictationStatisticsStore
+    private let frontmostApp: () -> NSRunningApplication?
+    private let transcribe: Transcription
     private var statisticsRecords: [DictationRecord] = []
-    private let recorder = AudioRecorder()
+    private let recorder: any RecordingAudio
     private let textInsertionService = TextInsertionService()
     private let launchAtLoginService = LaunchAtLoginService()
-    private let recordingIndicator = RecordingIndicatorController()
+    private let recordingIndicator: RecordingIndicatorController
     private let preview: TranscriptPreviewController
     private var previewSessionID = UUID()
     private var previewTargetApp: NSRunningApplication?
-    private var insertionTargetApp: NSRunningApplication?
-    private var stopRequestedDuringRecordingStart = false
-    private var activeMode: DictationMode = .dictate
+    @Published private var currentRecording: DictationContext?
+    private var cancelledDuringStart = false
+    private var hotKeyOwner: HotKeyShortcut?
 
     private struct PendingTranslation {
         let historyItemID: UUID
@@ -151,7 +151,20 @@ final class AppViewModel: ObservableObject {
 
     private var pendingTranslation: PendingTranslation?
 
+    typealias Transcription = (URL, String, [String], @escaping @Sendable (String) -> Void) async throws -> String
+
     init(historyStore: TranscriptHistoryStore = TranscriptHistoryStore(),
+         statisticsStore: DictationStatisticsStore = DictationStatisticsStore(),
+         recorder: any RecordingAudio = AudioRecorder(),
+         recordingIndicator: RecordingIndicatorController = RecordingIndicatorController(),
+         frontmostApp: @escaping () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
+         transcribe: @escaping Transcription = { url, key, terms, log in
+             try await OpenAITranscriptionClient().transcribe(
+                 audioFileURL: url, apiKey: key, keywords: terms,
+                 onAttempt: { attempt, total in log("Transcription attempt \(attempt)/\(total)") },
+                 onLog: log
+             )
+         },
          preview: TranscriptPreviewController = TranscriptPreviewController(),
          translate: @escaping (TranslationRequest, String) async throws -> String = { request, key in
              try await request.perform(apiKey: key)
@@ -160,27 +173,48 @@ final class AppViewModel: ObservableObject {
              try await TextInsertionService().insert(text, targetApp: app)
          }) {
         self.historyStore = historyStore
+        self.statisticsStore = statisticsStore
+        self.frontmostApp = frontmostApp
+        self.transcribe = transcribe
+        self.recorder = recorder
+        self.recordingIndicator = recordingIndicator
         self.preview = preview
         self.translate = translate
         self.performInsertion = performInsertion
     }
 
     var isRecording: Bool {
-        workflowPhase == .startingRecording || workflowPhase == .recording
+        recordingPhase == .startingRecording || recordingPhase == .recording
     }
 
-    var isBusy: Bool {
-        switch workflowPhase {
-        case .finalizingRecording, .transcribing, .translating, .inserting:
-            return true
-        case .idle, .startingRecording, .recording:
-            return false
+    var canStartRecording: Bool { recordingPhase == .idle }
+    var isBusy: Bool { !pendingWork.isEmpty || recordingPhase == .finalizingRecording }
+    var recordingMode: DictationMode? { currentRecording?.mode }
+
+    var statusText: String {
+        switch recordingPhase {
+        case .startingRecording:
+            return "Starting recording..."
+        case .recording:
+            let background = pendingWork.isEmpty ? "" : " · \(pendingWork.count) in progress"
+            let mode = recordingMode.map { " " + $0.shortDescription } ?? ""
+            return "Recording" + mode + "..." + background
+        case .finalizingRecording:
+            return "Finishing recording..."
+        case .idle:
+            return pendingWork.count > 1 ? "\(lastStatus) · \(pendingWork.count - 1) queued" : lastStatus
         }
     }
 
-    /// The mode of the recording in flight, so the UI can show what is being produced.
-    var recordingMode: DictationMode? {
-        workflowPhase == .idle ? nil : activeMode
+    /// The first caller drains the queue. Leave its operation at the front across every await
+    /// so a second release can append work without racing the clipboard or translation context.
+    private func processInOrder(_ operation: @escaping () async -> Void) async {
+        pendingWork.append(operation)
+        guard pendingWork.count == 1 else { return }
+        while let next = pendingWork.first {
+            await next()
+            pendingWork.removeFirst()
+        }
     }
 
     func loadConfiguration() async {
@@ -188,7 +222,7 @@ final class AppViewModel: ObservableObject {
             configuration = try configStore.load()
             appendLog("Config loaded: transcriptionModel=\(OpenAITranscriptionClient.model), translationModel=\(configuration.translationModel.rawValue), dictate=\(configuration.dictateHotKey.displayName), translate=\(configuration.translateHotKey.displayName)")
         } catch {
-            statusText = "Could not load config: \(error.localizedDescription)"
+            lastStatus = "Could not load config: \(error.localizedDescription)"
         }
 
         do {
@@ -253,22 +287,34 @@ final class AppViewModel: ObservableObject {
     }
 
     func toggleRecording(mode: DictationMode) async {
-        switch workflowPhase {
+        switch recordingPhase {
         case .startingRecording, .recording:
             await stopRecording()
         case .idle:
             await startRecording(mode: mode)
-        case .finalizingRecording, .transcribing, .translating, .inserting:
+        case .finalizingRecording:
             break
         }
     }
 
-    func startRecordingFromHotKey(mode: DictationMode) async {
+    func startRecordingFromHotKey(_ binding: HotKeyBinding) async {
+        let mode = binding.mode
+        // A tap released during microphone startup has no audio to finish. Let the new
+        // hold take over that startup, including its own mode and insertion target.
+        if recordingPhase == .startingRecording && cancelledDuringStart {
+            cancelledDuringStart = false
+            hotKeyOwner = binding.shortcut
+            beginHold(mode: mode)
+            return
+        }
+        if recordingPhase == .idle { hotKeyOwner = binding.shortcut }
         await startRecording(mode: mode)
     }
 
-    func stopRecordingFromHotKey() async {
-        await stopRecording()
+    func stopRecordingFromHotKey(_ shortcut: HotKeyShortcut, discard: Bool) async {
+        // A declined press must never stop a recording started by a button or another shortcut.
+        guard hotKeyOwner == shortcut else { return }
+        await stopRecording(discard: discard)
     }
 
     func updateHotKeyStatus(_ text: String, failedModes: Set<DictationMode>) {
@@ -280,7 +326,7 @@ final class AppViewModel: ObservableObject {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(transcript, forType: .string)
-        statusText = "Transcript copied"
+        lastStatus = "Transcript copied"
         appendLog("Transcript copied to pasteboard from app window")
     }
 
@@ -289,7 +335,7 @@ final class AppViewModel: ObservableObject {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(item.text, forType: .string)
-        statusText = "History item copied"
+        lastStatus = "History item copied"
         appendLog("History item copied to pasteboard")
     }
 
@@ -302,42 +348,31 @@ final class AppViewModel: ObservableObject {
 
         do {
             try historyStore.save(transcriptHistory)
-            statusText = "History item deleted"
+            lastStatus = "History item deleted"
             appendLog("History item deleted")
         } catch {
-            statusText = "Could not delete history item: \(error.localizedDescription)"
+            lastStatus = "Could not delete history item: \(error.localizedDescription)"
             appendLog("History delete failed: \(error.localizedDescription)")
         }
     }
 
     func retryHistoryItem(_ item: TranscriptHistoryItem) async {
-        guard workflowPhase == .idle else { return }
+        guard canStartRecording && !isBusy else { return }
         guard let path = item.failedRecordingFilePath else { return }
 
         let fileURL = URL(fileURLWithPath: path)
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             deleteHistoryItem(item)
-            statusText = "Failed recording is no longer available"
+            lastStatus = "Failed recording is no longer available"
             appendLog("Manual transcription retry aborted: missing file \(fileURL.lastPathComponent)")
             return
         }
 
-        workflowPhase = .transcribing
-        defer { workflowPhase = .idle }
-        statusText = "Retrying \(fileURL.lastPathComponent)..."
-        appendLog("Manual transcription retry started: \(fileURL.lastPathComponent)")
-
-        do {
-            try await transcribeRecordedFile(
-                fileURL: fileURL,
-                targetApp: nil,
-                shouldInsertExternally: false,
-                replacingHistoryItemID: item.id
-            )
-        } catch {
-            updateFailedHistoryItem(item.id, fileURL: fileURL, reason: error.localizedDescription)
-            statusText = "Failed: \(error.localizedDescription)"
-            appendLog("Manual transcription retry failed: \(error.localizedDescription)")
+        let context = DictationContext(mode: .dictate, targetApp: nil, configuration: configuration,
+                                       sessionID: previewSessionID)
+        await processInOrder { [self] in
+            appendLog("Manual transcription retry started: \(fileURL.lastPathComponent)")
+            await processAudio(fileURL: fileURL, duration: nil, context: context, replacing: item.id)
         }
     }
 
@@ -346,7 +381,7 @@ final class AppViewModel: ObservableObject {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(joined, forType: .string)
-        statusText = "Debug log copied"
+        lastStatus = "Debug log copied"
         appendLog("Debug log copied to pasteboard")
     }
 
@@ -384,7 +419,7 @@ final class AppViewModel: ObservableObject {
     }
 
     private func startRecording(mode: DictationMode) async {
-        guard workflowPhase == .idle else {
+        guard recordingPhase == .idle else {
             declineRecording(mode: mode)
             return
         }
@@ -392,111 +427,129 @@ final class AppViewModel: ObservableObject {
         // Starting to speak again answers whatever the last preview was asking.
         discardPreview()
 
-        workflowPhase = .startingRecording
-        stopRequestedDuringRecordingStart = false
-        activeMode = mode
-        statusText = "Starting recording..."
-        insertionTargetApp = NSWorkspace.shared.frontmostApplication
+        recordingPhase = .startingRecording
+        cancelledDuringStart = false
+        beginHold(mode: mode)
 
         do {
             let url = try await recorder.start()
-            workflowPhase = .recording
-            transcript = ""
-            statusText = "Recording to \(url.lastPathComponent)"
-            let targetAppName = insertionTargetApp?.localizedName ?? "unknown"
-            appendLog("Recording started: \(url.lastPathComponent), targetApp=\(targetAppName), mode=\(mode.rawValue)")
-
-            if stopRequestedDuringRecordingStart {
-                appendLog("Recording startup completed after stop was requested; stopping immediately")
-                await stopRecording()
+            if cancelledDuringStart {
+                // Release already scheduled the indicator dismissal. Don't restart its timer.
+                recorder.discard()
+                releaseMicrophone()
                 return
             }
-
-            recordingIndicator.show(
-                mode: mode,
-                sourceLanguage: configuration.translationSourceLanguage,
-                targetLanguage: configuration.translationTargetLanguage,
-                level: { [weak self] in self?.recorder.currentLevel() ?? 0 }
-            )
+            guard let context = currentRecording else { return }
+            recordingPhase = .recording
+            let targetAppName = context.targetApp?.localizedName ?? "unknown"
+            appendLog("Recording started: \(url.lastPathComponent), targetApp=\(targetAppName), mode=\(context.mode.rawValue)")
         } catch {
-            workflowPhase = .idle
-            insertionTargetApp = nil
-            stopRequestedDuringRecordingStart = false
-            activeMode = .dictate
-            statusText = "Failed to start recording: \(error.localizedDescription)"
+            recordingIndicator.hide()
+            releaseMicrophone()
+            lastStatus = "Failed to start recording: \(error.localizedDescription)"
             appendLog("Recording failed to start: \(error.localizedDescription)")
         }
     }
 
-    /// A shortcut pressed mid-flow used to do nothing at all, which reads exactly like a broken
-    /// hotkey — the user starts speaking and only finds out afterwards that nothing was captured.
     private func declineRecording(mode: DictationMode) {
         NSSound.beep()
-        appendLog("Hotkey ignored: \(mode.rawValue) pressed while \(workflowDescription.lowercased())")
-
-        // A recording already has the panel and explains itself; replacing it would be a downgrade.
-        guard !isRecording else { return }
-        recordingIndicator.showBusy(message: workflowDescription)
-    }
-
-    private var workflowDescription: String {
-        switch workflowPhase {
-        case .idle:
-            return "Ready"
-        case .startingRecording, .recording:
-            return "Recording"
-        case .finalizingRecording:
-            return "Finishing"
-        case .transcribing:
-            return "Transcribing"
-        case .translating:
-            return "Translating"
-        case .inserting:
-            return "Inserting"
+        appendLog("Hotkey ignored: \(mode.rawValue) while microphone is \(recordingPhase)")
+        if recordingPhase == .finalizingRecording {
+            recordingIndicator.showBusy(message: "Finishing")
         }
     }
 
-    private func stopRecording() async {
-        if workflowPhase == .startingRecording {
-            stopRequestedDuringRecordingStart = true
-            statusText = "Stopping recording as soon as it starts..."
-            appendLog("Stop requested while recording was starting")
+    private struct DictationContext {
+        let mode: DictationMode
+        let targetApp: NSRunningApplication?
+        let configuration: AppConfiguration
+        let sessionID: UUID
+    }
+
+    private func beginHold(mode: DictationMode) {
+        currentRecording = DictationContext(mode: mode, targetApp: frontmostApp(),
+                                            configuration: configuration, sessionID: previewSessionID)
+        recordingIndicator.show(
+            mode: mode,
+            sourceLanguage: configuration.translationSourceLanguage,
+            targetLanguage: configuration.translationTargetLanguage,
+            level: { [weak self] in self?.recorder.currentLevel() ?? 0 }
+        )
+    }
+
+    private func releaseMicrophone() {
+        currentRecording = nil
+        cancelledDuringStart = false
+        hotKeyOwner = nil
+        recordingPhase = .idle
+    }
+
+    private func stopRecording(discard: Bool = false) async {
+        guard isRecording, let context = currentRecording else { return }
+        let shortTap = !discard && (recordingPhase == .startingRecording || recorder.currentDuration < 0.25)
+        if shortTap {
+            recordingIndicator.lingerAfterTap()
+        } else {
+            recordingIndicator.hide()
+        }
+
+        if recordingPhase == .startingRecording {
+            cancelledDuringStart = true
+            hotKeyOwner = nil
+            lastStatus = "Recording cancelled"
             return
         }
 
-        guard workflowPhase == .recording else { return }
-        workflowPhase = .finalizingRecording
-        recordingIndicator.hide()
-        var recordedFileURL: URL?
-        defer {
-            insertionTargetApp = nil
-            stopRequestedDuringRecordingStart = false
-            activeMode = .dictate
-            workflowPhase = .idle
+        recordingPhase = .finalizingRecording
+        if discard || shortTap {
+            recorder.discard()
+            releaseMicrophone()
+            if !isBusy { lastStatus = "Recording cancelled" }
+            return
         }
 
         do {
             let recording = try await recorder.stop()
-            recordedFileURL = recording.fileURL
+            releaseMicrophone()
             appendLog("Recording stopped: \(recording.fileURL.lastPathComponent), duration=\(String(format: "%.1fs", recording.duration))")
-            try await transcribeRecordedFile(
-                fileURL: recording.fileURL,
-                targetApp: insertionTargetApp,
-                shouldInsertExternally: true,
-                recordedDuration: recording.duration
-            )
-        } catch {
-            if let fileURL = recordedFileURL {
-                insertFailedHistoryItem(fileURL: fileURL, reason: error.localizedDescription)
+            await processInOrder { [self] in
+                await processAudio(fileURL: recording.fileURL, duration: recording.duration, context: context)
             }
-            statusText = "Failed: \(error.localizedDescription)"
-            appendLog("Stop/transcribe flow failed: \(error.localizedDescription)")
+        } catch {
+            releaseMicrophone()
+            lastStatus = "Failed: \(error.localizedDescription)"
+            appendLog("Stop failed: \(error.localizedDescription)")
         }
     }
 
-    private func transcribeRecordedFile(fileURL: URL, targetApp: NSRunningApplication?, shouldInsertExternally: Bool, recordedDuration: TimeInterval? = nil, replacingHistoryItemID: UUID? = nil) async throws {
-        workflowPhase = .transcribing
-        statusText = "Uploading and transcribing audio..."
+    private func processAudio(fileURL: URL, duration: TimeInterval?, context: DictationContext,
+                              replacing historyID: UUID? = nil) async {
+        let rawText: String
+        do {
+            rawText = try await transcribeRecordedFile(fileURL: fileURL, configuration: context.configuration)
+        } catch {
+            if let historyID {
+                updateFailedHistoryItem(historyID, fileURL: fileURL, reason: error.localizedDescription)
+            } else {
+                insertFailedHistoryItem(fileURL: fileURL, reason: error.localizedDescription)
+            }
+            lastStatus = "Failed: \(error.localizedDescription)"
+            appendLog("Transcription failed: \(error.localizedDescription)")
+            return
+        }
+
+        appendLog("Transcription complete: \(rawText.count) chars")
+        RecordingFileStore.delete(at: fileURL)
+        if let historyID {
+            transcriptHistory.removeAll { $0.id == historyID }
+            saveHistory()
+        }
+        recordStatistics(spokenText: rawText, duration: duration, mode: context.mode)
+        await finishTranscript(rawText, context: context, shouldInsertExternally: historyID == nil)
+    }
+
+    private func transcribeRecordedFile(fileURL: URL, configuration: AppConfiguration) async throws -> String {
+        lastStatus = "Uploading and transcribing audio..."
         let apiKey = configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKey.isEmpty else {
             isShowingMissingKeyAlert = true
@@ -504,54 +557,31 @@ final class AppViewModel: ObservableObject {
             throw OpenAITranscriptionError.requestFailed("API key required")
         }
 
-        let targetAppName = targetApp?.localizedName ?? "none"
-        let replacingHistoryItem = replacingHistoryItemID != nil
-        appendLog(
-            "Transcription flow started: file=\(fileURL.lastPathComponent), targetApp=\(targetAppName), shouldInsertExternally=\(shouldInsertExternally), replacingHistoryItem=\(replacingHistoryItem)"
-        )
-
-        let client = OpenAITranscriptionClient()
-        let rawText = try await client.transcribe(
-            audioFileURL: fileURL,
-            apiKey: apiKey,
-            keywords: configuration.preferredTerms,
-            onAttempt: { [weak self] attempt, total in
-                Task { @MainActor [weak self] in
-                    self?.appendLog("Transcription attempt \(attempt)/\(total)")
-                }
-            },
-            onLog: { [weak self] message in
-                Task { @MainActor [weak self] in
-                    self?.appendLog(message)
-                }
-            }
-        )
-
-        appendLog("Transcription complete: \(rawText.count) chars")
-        RecordingFileStore.delete(at: fileURL)
-        if let replacingHistoryItemID {
-            transcriptHistory.removeAll { $0.id == replacingHistoryItemID }
-            saveHistory()
+        appendLog("Transcription started: \(fileURL.lastPathComponent)")
+        return try await transcribe(fileURL, apiKey, configuration.preferredTerms) { [weak self] message in
+            Task { @MainActor [weak self] in self?.appendLog(message) }
         }
-
-        // Counted before translation: the rate describes how fast the user spoke, and in translate
-        // mode the inserted text is the model's wording, not theirs.
-        recordStatistics(spokenText: rawText, duration: recordedDuration)
-
-        await finishTranscript(rawText, mode: activeMode, targetApp: targetApp,
-                               shouldInsertExternally: shouldInsertExternally)
     }
 
     /// A translation failure ends this flow before insertion. The already recognized words remain
     /// available in history and in a nonactivating recovery panel; audio need not be uploaded again.
     func finishTranscript(_ rawText: String, mode: DictationMode, targetApp: NSRunningApplication?,
                           shouldInsertExternally: Bool) async {
-        defer { workflowPhase = .idle }
+        let context = DictationContext(mode: mode, targetApp: targetApp, configuration: configuration,
+                                       sessionID: previewSessionID)
+        await processInOrder { [self] in
+            await finishTranscript(rawText, context: context, shouldInsertExternally: shouldInsertExternally)
+        }
+    }
+
+    private func finishTranscript(_ rawText: String, context: DictationContext, shouldInsertExternally: Bool) async {
+        let mode = context.mode
+        let targetApp = context.targetApp
+        let configuration = context.configuration
         var finalText = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         if mode == .translate, !finalText.isEmpty {
-            let request = translationRequest(for: finalText)
-            workflowPhase = .translating
-            statusText = "Translating transcript..."
+            let request = translationRequest(for: finalText, configuration: configuration)
+            lastStatus = "Translating transcript..."
             do {
                 finalText = try await translate(request, configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines))
                 appendLog("Translation complete: \(finalText.count) chars")
@@ -561,24 +591,26 @@ final class AppViewModel: ObservableObject {
                 transcriptHistory.insert(item, at: 0)
                 trimHistory()
                 saveHistory()
+                appendLog("Translation failed: \(error.localizedDescription)")
+                guard context.sessionID == previewSessionID else {
+                    lastStatus = "Translation failed. Original saved in history."
+                    insertionStatus = "Original transcript kept in the Flow2 window"
+                    return
+                }
                 pendingTranslation = PendingTranslation(historyItemID: item.id, request: request,
                                                         targetApp: targetApp,
                                                         shouldInsertExternally: shouldInsertExternally)
                 previewSessionID = UUID()
-                statusText = "Translation failed. Original saved; nothing inserted."
+                lastStatus = "Translation failed. Original saved; nothing inserted."
                 insertionStatus = "Waiting for translation recovery"
-                appendLog("Translation failed: \(error.localizedDescription)")
                 let caret = textInsertionService.caretScreenRect(for: targetApp)
-                preview.show(text: finalText, near: caret, isTranslationFailure: true) { [weak self] action in
-                    Task { @MainActor [weak self] in await self?.handlePreview(action) }
-                }
+                preview.show(text: finalText, near: caret, isTranslationFailure: true, onAction: previewAction())
                 preview.model.note = "Original saved. Nothing inserted."
                 return
             }
         }
-        workflowPhase = .transcribing
         transcript = finalText
-        statusText = "Transcription complete"
+        lastStatus = "Transcription complete"
         addTranscriptToHistory(finalText)
 
         guard shouldInsertExternally else {
@@ -594,6 +626,11 @@ final class AppViewModel: ObservableObject {
         }
 
         guard mode.insertsImmediately else {
+            // A new recording dismisses the previous preview, even if its response was late.
+            guard context.sessionID == previewSessionID else {
+                insertionStatus = "Earlier preview saved in history"
+                return
+            }
             presentPreview(finalText, targetApp: targetApp)
             return
         }
@@ -601,24 +638,17 @@ final class AppViewModel: ObservableObject {
         await insert(finalText, targetApp: targetApp)
     }
 
-    /// Resets the phase itself rather than leaving it to the caller.
-    ///
-    /// This used to run inside the stop-recording flow, whose `defer` put the app back to idle on
-    /// the way out. Accepting a preview calls it long after that flow has finished, so with nothing
-    /// to reset the phase the app sat in `inserting` forever and refused every later shortcut.
     private func insert(_ text: String, targetApp: NSRunningApplication?) async {
-        workflowPhase = .inserting
-        defer { workflowPhase = .idle }
-        statusText = "Inserting transcript..."
+        lastStatus = "Inserting transcript..."
         do {
             let details = try await performInsertion(text, targetApp)
-            statusText = "Transcription complete"
+            lastStatus = "Transcription complete"
             insertionStatus = "Insertion requested in the target app"
             refreshPermissionStatus()
             appendLog(details)
         } catch {
             insertionStatus = "Insertion failed. Check Accessibility/Input Monitoring permissions."
-            statusText = "Transcript ready, but insertion failed: \(error.localizedDescription)"
+            lastStatus = "Transcript ready, but insertion failed: \(error.localizedDescription)"
             refreshPermissionStatus()
             appendLog("Insertion failed: \(error.localizedDescription)")
         }
@@ -630,19 +660,25 @@ final class AppViewModel: ObservableObject {
     /// be located, verified, or written over, which is what made doing this after insertion fail.
     private func presentPreview(_ text: String, targetApp: NSRunningApplication?) {
         previewTargetApp = targetApp
-        statusText = "Waiting for you to accept the transcript"
+        lastStatus = "Waiting for you to accept the transcript"
         appendLog("Preview shown: \(text.count) chars, targetApp=\(targetApp?.localizedName ?? "none")")
 
         // Read while the target app still has the keyboard, which is the only moment the caret can
         // be found — and the panel never takes that away, so it stays findable afterwards too.
         let caret = textInsertionService.caretScreenRect(for: targetApp)
 
-        let placement = preview.show(text: text, near: caret) { [weak self] action in
+        let placement = preview.show(text: text, near: caret, onAction: previewAction())
+        appendLog("Preview panel: \(placement), caret=\(caret.map { "(\(Int($0.minX)), \(Int($0.minY)))" } ?? "unknown")")
+    }
+
+    private func previewAction() -> (TranscriptPreviewAction) -> Void {
+        let session = previewSessionID
+        return { [weak self] action in
             Task { @MainActor [weak self] in
-                await self?.handlePreview(action)
+                guard let self, self.previewSessionID == session else { return }
+                await self.handlePreview(action)
             }
         }
-        appendLog("Preview panel: \(placement), caret=\(caret.map { "(\(Int($0.minX)), \(Int($0.minY)))" } ?? "unknown")")
     }
 
     private func handlePreview(_ action: TranscriptPreviewAction) async {
@@ -653,7 +689,7 @@ final class AppViewModel: ObservableObject {
                 return
             }
             appendLog("Preview discarded")
-            statusText = "Transcript discarded"
+            lastStatus = "Transcript discarded"
             discardPreview()
 
         case .insert:
@@ -662,7 +698,7 @@ final class AppViewModel: ObservableObject {
             discardPreview()
             transcript = text
             replaceLatestHistoryText(with: text)
-            await insert(text, targetApp: targetApp)
+            await processInOrder { [self] in await insert(text, targetApp: targetApp) }
 
         case .rewrite(let style):
             await reshapePreview(describedAs: style.title.lowercased()) { text, apiKey in
@@ -696,19 +732,19 @@ final class AppViewModel: ObservableObject {
         pasteboard.clearContents()
         pasteboard.setString(pendingTranslation.request.text, forType: .string)
         preview.model.note = "Original copied"
-        statusText = "Original transcript copied"
+        lastStatus = "Original transcript copied"
     }
 
     func retryTranslation() async {
-        guard workflowPhase == .idle, let pending = pendingTranslation else { return }
-        workflowPhase = .translating
+        guard canStartRecording, !isBusy, let pending = pendingTranslation else { return }
+        await processInOrder { [self] in await retryTranslation(pending) }
+    }
+
+    private func retryTranslation(_ pending: PendingTranslation) async {
         preview.model.isWorking = true
         preview.model.note = "Retrying translation..."
-        statusText = "Retrying translation..."
-        defer {
-            workflowPhase = .idle
-            preview.model.isWorking = false
-        }
+        lastStatus = "Retrying translation..."
+        defer { preview.model.isWorking = false }
 
         do {
             let translated = try await translate(pending.request, configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -723,7 +759,7 @@ final class AppViewModel: ObservableObject {
                                                                 text: translated)
                 saveHistory()
             }
-            statusText = "Translation complete"
+            lastStatus = "Translation complete"
             if pending.shouldInsertExternally, !shouldSkipExternalInsertion(for: pending.targetApp) {
                 await insert(translated, targetApp: pending.targetApp)
             } else {
@@ -732,14 +768,14 @@ final class AppViewModel: ObservableObject {
         } catch {
             guard pendingTranslation?.historyItemID == pending.historyItemID else { return }
             preview.model.note = "Retry failed. Original saved."
-            statusText = "Translation failed. Original saved; nothing inserted."
+            lastStatus = "Translation failed. Original saved; nothing inserted."
             appendLog("Translation retry failed: \(error.localizedDescription)")
         }
     }
 
     func dismissTranslationFailure() {
         discardPreview()
-        statusText = "Translation dismissed. Original kept in history."
+        lastStatus = "Translation dismissed. Original kept in history."
         insertionStatus = "Original transcript kept in the Flow2 window"
     }
 
@@ -792,11 +828,11 @@ final class AppViewModel: ObservableObject {
 
     /// A retried recording has no duration to report — the recorder that measured it is long gone —
     /// so it contributes its words but, at zero seconds, falls below the threshold for the rate.
-    private func recordStatistics(spokenText: String, duration: TimeInterval?) {
+    private func recordStatistics(spokenText: String, duration: TimeInterval?, mode: DictationMode) {
         let words = WordCount.of(spokenText)
         guard words > 0 else { return }
 
-        let record = DictationRecord(at: Date(), seconds: duration ?? 0, words: words, mode: activeMode)
+        let record = DictationRecord(at: Date(), seconds: duration ?? 0, words: words, mode: mode)
         statisticsRecords.append(record)
         statistics = DictationStatistics(records: statisticsRecords)
 
@@ -857,7 +893,7 @@ final class AppViewModel: ObservableObject {
     /// Clears recordings left behind by earlier versions, crashes, or force quits. Only entries still
     /// offering `Retry` are kept, so a run that ends normally leaves nothing on disk.
     func pruneOrphanedRecordings() {
-        guard workflowPhase == .idle else { return }
+        guard canStartRecording && !isBusy else { return }
 
         let retainedPaths = Set(transcriptHistory.compactMap(\.failedRecordingFilePath))
         let removed = RecordingFileStore.pruneOrphans(keeping: retainedPaths)
@@ -881,7 +917,7 @@ final class AppViewModel: ObservableObject {
         configuration = next
     }
 
-    private func translationRequest(for text: String) -> TranslationRequest {
+    private func translationRequest(for text: String, configuration: AppConfiguration) -> TranslationRequest {
         // Failed recordings carry no text and would arrive as blank numbered lines of context.
         let previousMessages = transcriptHistory
             .lazy
@@ -925,12 +961,15 @@ final class RecordingLevelModel: ObservableObject {
 final class RecordingIndicatorController {
     private static let meteringInterval = Duration.milliseconds(50)
 
+    private static let tapGracePeriod = Duration.milliseconds(300)
     private static let busyNoticeDuration = Duration.milliseconds(1100)
 
     private var panel: NSPanel?
     private let levelModel = RecordingLevelModel()
     private var meteringTask: Task<Void, Never>?
-    private var busyDismissTask: Task<Void, Never>?
+    private var dismissTask: Task<Void, Never>?
+
+    var isShowing: Bool { panel?.isVisible == true }
 
     func show(
         mode: DictationMode,
@@ -940,19 +979,21 @@ final class RecordingIndicatorController {
     ) {
         let panel = panel ?? makePanel()
         self.panel = panel
-        // A notice still counting down would otherwise hide the recording that just started.
-        busyDismissTask?.cancel()
+        dismissTask?.cancel()
+        dismissTask = nil
         levelModel.reset()
-        panel.contentView = NSHostingView(
-            rootView: RecordingIndicatorView(
-                mode: mode,
-                sourceLanguage: sourceLanguage,
-                targetLanguage: targetLanguage,
-                levelModel: levelModel
-            )
-        )
-        position(panel)
-        panel.orderFrontRegardless()
+        let view = RecordingIndicatorView(mode: mode, sourceLanguage: sourceLanguage,
+                                          targetLanguage: targetLanguage, levelModel: levelModel)
+        if let host = panel.contentView as? NSHostingView<RecordingIndicatorView> {
+            host.rootView = view
+        } else {
+            panel.contentView = NSHostingView(rootView: view)
+        }
+        if !panel.isVisible {
+            position(panel)
+            panel.orderFrontRegardless()
+        }
+        panel.displayIfNeeded()
 
         meteringTask?.cancel()
         meteringTask = Task { @MainActor [weak self] in
@@ -974,9 +1015,21 @@ final class RecordingIndicatorController {
         position(panel)
         panel.orderFrontRegardless()
 
-        busyDismissTask?.cancel()
-        busyDismissTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.busyNoticeDuration)
+        dismiss(after: Self.busyNoticeDuration)
+    }
+
+    /// Keep the same panel on screen for a re-press, with the microphone and meter stopped.
+    func lingerAfterTap() {
+        meteringTask?.cancel()
+        meteringTask = nil
+        levelModel.reset()
+        dismiss(after: Self.tapGracePeriod)
+    }
+
+    private func dismiss(after duration: Duration) {
+        dismissTask?.cancel()
+        dismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
             self?.hide()
         }
@@ -985,8 +1038,8 @@ final class RecordingIndicatorController {
     func hide() {
         meteringTask?.cancel()
         meteringTask = nil
-        busyDismissTask?.cancel()
-        busyDismissTask = nil
+        dismissTask?.cancel()
+        dismissTask = nil
         levelModel.reset()
         panel?.orderOut(nil)
     }

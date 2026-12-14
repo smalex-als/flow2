@@ -5,8 +5,9 @@ import XCTest
 /// A reshaped transcript is what the user is about to put in a document, so the model may change
 /// the wording and nothing else. These pin down what each button is allowed to ask for.
 final class RewriteTests: XCTestCase {
-    func testGPT61SolRequestsUseLowReasoningAndOmitTemperature() throws {
-        for model in ["gpt-6.1-sol", "gpt-6.1-sol-2026-10-01"] {
+    func testModelsRequiringReasoningUseLowAndOmitTemperature() throws {
+        for model in ["gpt-6.1-sol", "gpt-6.1-sol-2026-10-01", "gpt-6.2-sol",
+                      "gpt-6-astra", "gpt-6.2-astra", "gpt-6.3-astra"] {
             let translation = OpenAITranslationClient.RequestBody(
                 model: model, serviceTier: "priority", temperature: 0.2,
                 messages: [.init(role: "user", content: "Hello")]
@@ -25,8 +26,8 @@ final class RewriteTests: XCTestCase {
         }
     }
 
-    func testExistingModelsKeepTheirRequestParameters() throws {
-        for model in ["gpt-6-luna", "gpt-6-sol", "gpt-6-astra"] {
+    func testModelsSupportingNoReasoningKeepTaskSpecificTemperature() throws {
+        for model in ["gpt-6-luna", "gpt-6.1-terra", "gpt-6-sol"] {
             let translation = OpenAITranslationClient.RequestBody(
                 model: model, serviceTier: "priority", temperature: 0.2, messages: []
             )

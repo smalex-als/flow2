@@ -78,7 +78,11 @@ private struct GeneralSettingsTab: View {
                 }
 
                 Picker("Model", selection: viewModel.binding(\.translationModel)) {
-                    ForEach(TranslationModelPreset.allCases) { preset in
+                    ForEach(TranslationModelPreset.latest) { preset in
+                        Text(preset.displayName).tag(preset)
+                    }
+                    Divider()
+                    ForEach(TranslationModelPreset.previous) { preset in
                         Text(preset.displayName).tag(preset)
                     }
                 }
@@ -86,9 +90,9 @@ private struct GeneralSettingsTab: View {
                 Text("Translation")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Runs every time you hold the **Dictate & Translate** shortcut. Plain dictation never sends the text to a second model.")
+                    Text("Used by **Dictate & Translate** and the editing and translation buttons in **Smart Dictate**.")
                     Text("**Any language** lets the model work out what you spoke, and leaves the text alone if it is already \(viewModel.configuration.translationTargetLanguage.displayName).")
-                    Text("Luna is the fastest, Sol balances speed and quality, Astra is the most accurate.")
+                    Text("Luna keeps costs low. Terra is designed for fast writing tasks. Sol balances cost and capability. Astra handles more complex tasks.")
                 }
             }
 
@@ -222,8 +226,17 @@ private struct ShortcutsSettingsTab: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("**Dictate & Translate** returns English when you speak Russian. **Dictate** always returns the language you spoke, untouched. **Smart Dictate** inserts nothing until you accept it, so it can be shortened, expanded, or translated first.")
-                    Text("Hold to record, release to transcribe. Click a field, then press a combination that includes ⌃, ⌥, ⇧, or ⌘. Escape cancels.")
+                    Text("Click a field, then press a combination with ⌃, ⌥, ⇧, or ⌘. Escape cancels.")
                 }
+            }
+
+            Section {
+                Toggle("Right Ctrl for Dictate", isOn: viewModel.binding(\.rightControlDictation))
+                Toggle("Right Shift for Dictate & Translate", isOn: viewModel.binding(\.rightShiftTranslation))
+            } header: {
+                Text("Additional shortcuts")
+            } footer: {
+                Text("Hold the key alone to record. Release to transcribe. A quick tap leaves the indicator visible briefly with the microphone off. Another key or click cancels the take.")
             }
         }
         .formStyle(.grouped)

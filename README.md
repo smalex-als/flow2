@@ -10,15 +10,23 @@ intent afterwards, so the mode is the key, not a setting.
 
 | Mode | Default shortcut | Result |
 | --- | --- | --- |
-| **Dictate** | `⌃⌥Space` | The transcript exactly as recognized, in the language you spoke |
-| **Dictate & Translate** | `⌃Space` | The transcript in your target language |
+| **Dictate** | `⌃⌥Space` or Right Ctrl | The transcript exactly as recognized, in the language you spoke |
+| **Dictate & Translate** | `⌃Space` or Right Shift | The transcript in your target language |
 | **Smart Dictate** | `⌥⌘Space` | Nothing, until you accept it — the transcript appears in a panel first |
 
 `Dictate` never sends your text to a second model. `Dictate & Translate` always does — you held
 that key on purpose. `Smart Dictate` sends it only when you press one of the panel's buttons.
 
-All three shortcuts are always live and are configurable in `Settings → Shortcuts`. None of them
-can shadow another: a combination another mode already owns is refused.
+Existing installations keep their saved combinations. In `Settings → Shortcuts`, click a field
+to change a combination. The two switches under **Additional shortcuts** let you turn Right Ctrl
+and Right Shift on or off independently.
+
+The recording indicator appears as soon as you press the shortcut. If you release it before
+250 ms of audio, Flow2 discards the take and keeps the indicator visible for another 300 ms.
+The microphone stops on release. Press again during that interval to start a fresh take in
+the same panel. Pressing another key or clicking while holding Right Ctrl or Right Shift
+cancels the take immediately.
+Single modifiers need Accessibility access for use in other apps.
 
 ### Smart Dictate
 
@@ -58,8 +66,11 @@ where the text is going. Everything in the panel is therefore clicked rather tha
 7. Flow2 inserts the text back into the target app — except in `Smart Dictate`, where it shows the
    transcript and inserts nothing until you accept it.
 
-A shortcut pressed while a previous recording is still being processed is refused, not queued.
-Flow2 beeps and shows what it is busy with, so you find out before speaking rather than after.
+You can record the next passage while Flow2 transcribes, translates, or inserts the previous one.
+Flow2 processes finished recordings in order, with each recording's own mode, settings, and target
+app. Only microphone startup, recording, and audio file finalization occupy the recorder.
+If a new recording starts before a Smart Dictate preview or translation error arrives, the earlier
+transcript stays in history and its panel stays closed.
 
 If translation fails, Flow2 saves the original transcript and inserts nothing. A panel beside the
 caret offers **Retry translation**, **Copy original**, and **Dismiss**, without taking keyboard
@@ -79,7 +90,9 @@ also closes the recovery panel. Recovery is available while that panel remains o
 
 - Endpoint: `POST /v1/chat/completions`
 - Default model: `gpt-6-luna`
-- Available in Settings: `gpt-6-luna`, `gpt-6.1-sol`, `gpt-6-sol`, and `gpt-6-astra`
+- [Latest models](https://developers.openai.com/api/docs/models) in Settings include `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, and `gpt-6.3-astra`
+- [Earlier models](https://developers.openai.com/api/docs/models/all) remain selectable below the divider, including `gpt-6.1-sol`, `gpt-6-sol`, `gpt-6.2-astra`, and `gpt-6-astra`
+- Smart Dictate uses the selected model for rewrites and translation
 - Runs on every `Dictate & Translate` recording, and never on plain dictation
 - Source language is either a named one or `Any language`, where the model works it out
 - With `Any language`, text already in the target language is returned unchanged
@@ -145,7 +158,7 @@ you leave the tab.
 
 - **General** — OpenAI API key, translation languages (`From` / `To`) and model, `Launch Flow2 at login`
 - **Dictionary** — preferred terms, one per line
-- **Shortcuts** — one shortcut per mode; each refuses a combination another mode already owns
+- **Shortcuts** — one combination per mode plus optional Right Ctrl and Right Shift bindings
 - **Permissions** — `Accessibility` and `Microphone` status, the buttons that ask for them, and the
   path of this copy of the app
 - **Diagnostics** — the outcome of the last insertion and the debug log

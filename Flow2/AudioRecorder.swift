@@ -93,7 +93,16 @@ struct FinishedRecording {
 }
 
 @MainActor
-final class AudioRecorder: NSObject, AVAudioRecorderDelegate {
+protocol RecordingAudio: AnyObject {
+    var currentDuration: TimeInterval { get }
+    func start() async throws -> URL
+    func currentLevel() -> Float
+    func stop() async throws -> FinishedRecording
+    func discard()
+}
+
+@MainActor
+final class AudioRecorder: NSObject, AVAudioRecorderDelegate, RecordingAudio {
     /// Measured on this machine: an idle room sits near -38 dB and speech peaks near -7 dB. A -45 dB
     /// floor leaves room tone as a visible sliver rather than a half-full bar, so the meter still
     /// proves the microphone is live but only speech moves it far.
@@ -102,6 +111,8 @@ final class AudioRecorder: NSObject, AVAudioRecorderDelegate {
     private var recorder: AVAudioRecorder?
     private var currentFileURL: URL?
     private var finishContinuation: CheckedContinuation<Bool, Never>?
+
+    var currentDuration: TimeInterval { recorder?.currentTime ?? 0 }
 
     func start() async throws -> URL {
         let granted = await Self.ensureMicrophonePermission()
@@ -152,6 +163,15 @@ final class AudioRecorder: NSObject, AVAudioRecorderDelegate {
         return min(1, (decibels - silenceFloorDecibels) / -silenceFloorDecibels)
     }
 
+    /// A cancelled take must never finish a later take's continuation.
+    func discard() {
+        recorder?.delegate = nil
+        recorder?.stop()
+        recorder = nil
+        if let currentFileURL { RecordingFileStore.delete(at: currentFileURL) }
+        currentFileURL = nil
+    }
+
     func stop() async throws -> FinishedRecording {
         guard let recorder, let currentFileURL else {
             throw AudioRecorderError.noActiveRecording
@@ -159,10 +179,7 @@ final class AudioRecorder: NSObject, AVAudioRecorderDelegate {
 
         let duration = recorder.currentTime
         guard duration >= 0.15 else {
-            recorder.stop()
-            self.recorder = nil
-            self.currentFileURL = nil
-            RecordingFileStore.delete(at: currentFileURL)
+            discard()
             throw AudioRecorderError.recordingTooShort
         }
 
@@ -182,7 +199,9 @@ final class AudioRecorder: NSObject, AVAudioRecorderDelegate {
     }
 
     nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        let finishedID = ObjectIdentifier(recorder)
         Task { @MainActor in
+            guard let current = self.recorder, ObjectIdentifier(current) == finishedID else { return }
             finishContinuation?.resume(returning: flag)
             finishContinuation = nil
         }

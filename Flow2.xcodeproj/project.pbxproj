@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		A100000000000000000000C1 /* ApplicationInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000C2 /* ApplicationInstaller.swift */; };
 		A1000000000000000000004E /* AppConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000042 /* AppConfigurationTests.swift */; };
+		A100000000000000000000D3 /* ModifierHotKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000D4 /* ModifierHotKeyTests.swift */; };
+		A100000000000000000000D5 /* RecordingQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000D6 /* RecordingQueueTests.swift */; };
 		A1000000000000000000004F /* PasteboardSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000043 /* PasteboardSnapshotTests.swift */; };
 		A10000000000000000000050 /* AudioLevelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000044 /* AudioLevelTests.swift */; };
 		A100000000000000000000A1 /* TerminalTypingChunkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A2 /* TerminalTypingChunkTests.swift */; };
@@ -29,11 +31,13 @@
 		A1000000000000000000000C /* TextInsertionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000001D /* TextInsertionService.swift */; };
 		A100000000000000000000A3 /* SecretStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A4 /* SecretStore.swift */; };
 		A100000000000000000000A7 /* DictationStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A8 /* DictationStatistics.swift */; };
+		A100000000000000000000D7 /* OpenAIChatRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000D8 /* OpenAIChatRequest.swift */; };
 		A100000000000000000000B1 /* OpenAIRewriteClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B2 /* OpenAIRewriteClient.swift */; };
 		A100000000000000000000B7 /* TranscriptPreviewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B8 /* TranscriptPreviewController.swift */; };
 		A1000000000000000000002F /* OpenAITranslationClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000030 /* OpenAITranslationClient.swift */; };
 		A10000000000000000000035 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036 /* AboutView.swift */; };
 		A10000000000000000000038 /* HotKeyShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000039 /* HotKeyShortcut.swift */; };
+		A100000000000000000000D1 /* ModifierHotKeyMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000D2 /* ModifierHotKeyMonitor.swift */; };
 		A1000000000000000000003A /* HotKeyRecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003B /* HotKeyRecorderView.swift */; };
 /* End PBXBuildFile section */
 
@@ -41,6 +45,8 @@
 		A100000000000000000000C2 /* ApplicationInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationInstaller.swift; sourceTree = "<group>"; };
 		A10000000000000000000040 /* Flow2Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Flow2Tests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000042 /* AppConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppConfigurationTests.swift; sourceTree = "<group>"; };
+		A100000000000000000000D4 /* ModifierHotKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModifierHotKeyTests.swift; sourceTree = "<group>"; };
+		A100000000000000000000D6 /* RecordingQueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingQueueTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000043 /* PasteboardSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteboardSnapshotTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000044 /* AudioLevelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioLevelTests.swift; sourceTree = "<group>"; };
 		A100000000000000000000A2 /* TerminalTypingChunkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalTypingChunkTests.swift; sourceTree = "<group>"; };
@@ -64,11 +70,13 @@
 		A1000000000000000000001D /* TextInsertionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextInsertionService.swift; sourceTree = "<group>"; };
 		A100000000000000000000A4 /* SecretStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretStore.swift; sourceTree = "<group>"; };
 		A100000000000000000000A8 /* DictationStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationStatistics.swift; sourceTree = "<group>"; };
+		A100000000000000000000D8 /* OpenAIChatRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIChatRequest.swift; sourceTree = "<group>"; };
 		A100000000000000000000B2 /* OpenAIRewriteClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIRewriteClient.swift; sourceTree = "<group>"; };
 		A100000000000000000000B8 /* TranscriptPreviewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptPreviewController.swift; sourceTree = "<group>"; };
 		A10000000000000000000030 /* OpenAITranslationClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAITranslationClient.swift; sourceTree = "<group>"; };
 		A10000000000000000000036 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		A10000000000000000000039 /* HotKeyShortcut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeyShortcut.swift; sourceTree = "<group>"; };
+		A100000000000000000000D2 /* ModifierHotKeyMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModifierHotKeyMonitor.swift; sourceTree = "<group>"; };
 		A1000000000000000000003B /* HotKeyRecorderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeyRecorderView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -94,6 +102,8 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000042 /* AppConfigurationTests.swift */,
+				A100000000000000000000D4 /* ModifierHotKeyTests.swift */,
+				A100000000000000000000D6 /* RecordingQueueTests.swift */,
 				A10000000000000000000043 /* PasteboardSnapshotTests.swift */,
 				A10000000000000000000044 /* AudioLevelTests.swift */,
 				A100000000000000000000A2 /* TerminalTypingChunkTests.swift */,
@@ -126,12 +136,14 @@
 				A100000000000000000000C2 /* ApplicationInstaller.swift */,
 				A10000000000000000000015 /* AudioRecorder.swift */,
 				A10000000000000000000039 /* HotKeyShortcut.swift */,
+				A100000000000000000000D2 /* ModifierHotKeyMonitor.swift */,
 				A1000000000000000000003B /* HotKeyRecorderView.swift */,
 				A10000000000000000000016 /* OpenAITranscriptionClient.swift */,
 				A10000000000000000000030 /* OpenAITranslationClient.swift */,
 				A1000000000000000000001D /* TextInsertionService.swift */,
 				A100000000000000000000A4 /* SecretStore.swift */,
 				A100000000000000000000A8 /* DictationStatistics.swift */,
+				A100000000000000000000D8 /* OpenAIChatRequest.swift */,
 				A100000000000000000000B2 /* OpenAIRewriteClient.swift */,
 				A100000000000000000000B8 /* TranscriptPreviewController.swift */,
 				A10000000000000000000017 /* AppConfiguration.swift */,
@@ -348,6 +360,8 @@ fi
 			buildActionMask = 2147483647;
 			files = (
 				A1000000000000000000004E /* AppConfigurationTests.swift in Sources */,
+				A100000000000000000000D3 /* ModifierHotKeyTests.swift in Sources */,
+				A100000000000000000000D5 /* RecordingQueueTests.swift in Sources */,
 				A1000000000000000000004F /* PasteboardSnapshotTests.swift in Sources */,
 				A10000000000000000000050 /* AudioLevelTests.swift in Sources */,
 				A100000000000000000000A1 /* TerminalTypingChunkTests.swift in Sources */,
@@ -372,12 +386,14 @@ fi
 				A10000000000000000000001 /* Flow2App.swift in Sources */,
 				A1000000000000000000003A /* HotKeyRecorderView.swift in Sources */,
 				A10000000000000000000038 /* HotKeyShortcut.swift in Sources */,
+				A100000000000000000000D1 /* ModifierHotKeyMonitor.swift in Sources */,
 				A1000000000000000000002F /* OpenAITranslationClient.swift in Sources */,
 				A10000000000000000000006 /* OpenAITranscriptionClient.swift in Sources */,
 				A10000000000000000000003 /* SettingsView.swift in Sources */,
 				A1000000000000000000000C /* TextInsertionService.swift in Sources */,
 				A100000000000000000000A3 /* SecretStore.swift in Sources */,
 				A100000000000000000000A7 /* DictationStatistics.swift in Sources */,
+				A100000000000000000000D7 /* OpenAIChatRequest.swift in Sources */,
 				A100000000000000000000B1 /* OpenAIRewriteClient.swift in Sources */,
 				A100000000000000000000B7 /* TranscriptPreviewController.swift in Sources */,
 			);

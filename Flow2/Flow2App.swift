@@ -10,6 +10,9 @@ struct Flow2App: App {
             ContentView()
                 .environmentObject(viewModel)
                 .task {
+                    // The test host must not load the user's keychain or listen for real shortcuts.
+                    guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+                          NSClassFromString("XCTestCase") == nil else { return }
                     await viewModel.loadConfiguration()
                     viewModel.pruneOrphanedRecordings()
                     appDelegate.installHotKeyIfNeeded(using: viewModel)
@@ -59,7 +62,7 @@ private struct MenuBarContentView: View {
     @EnvironmentObject private var viewModel: AppViewModel
 
     var body: some View {
-        Text(statusLine)
+        Text(viewModel.statusText)
 
         // With no window open there is no other place this can surface, and a shortcut the system
         // refused otherwise just looks like a broken key.
@@ -77,12 +80,12 @@ private struct MenuBarContentView: View {
             }
         } else {
             ForEach(DictationMode.allCases) { mode in
-                Button("\(mode.title)  \(viewModel.configuration.hotKey(for: mode).displayName)") {
+                Button("\(mode.title)  \(viewModel.configuration.shortcutLabel(for: mode))") {
                     Task {
                         await viewModel.toggleRecording(mode: mode)
                     }
                 }
-                .disabled(viewModel.isBusy)
+                .disabled(!viewModel.canStartRecording)
             }
         }
 
@@ -109,10 +112,5 @@ private struct MenuBarContentView: View {
             NSApp.terminate(nil)
         }
         .keyboardShortcut("q")
-    }
-
-    private var statusLine: String {
-        guard let mode = viewModel.recordingMode else { return viewModel.statusText }
-        return viewModel.isRecording ? "Recording \(mode.shortDescription)..." : viewModel.statusText
     }
 }

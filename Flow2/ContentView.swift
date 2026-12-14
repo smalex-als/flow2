@@ -115,7 +115,7 @@ struct ContentView: View {
 
     private func modeButton(for mode: DictationMode) -> some View {
         let failed = viewModel.failedHotKeyModes.contains(mode)
-        let shortcut = viewModel.configuration.hotKey(for: mode).displayName
+        let shortcut = viewModel.configuration.shortcutLabel(for: mode)
 
         return Button {
             Task {
@@ -128,13 +128,13 @@ struct ContentView: View {
 
                 Text(mode.title)
 
-                Text(shortcut)
+                Text(viewModel.configuration.hotKey(for: mode).displayName)
                     .foregroundStyle(.secondary)
             }
         }
         .keyboardShortcut(mode == .dictate ? KeyboardShortcut(.space, modifiers: []) : nil)
         .controlSize(.large)
-        .disabled(viewModel.isBusy)
+        .disabled(!viewModel.canStartRecording)
         .help(failed ? viewModel.hotKeyStatus : "Hold \(shortcut) anywhere, or click to record \(mode.shortDescription)")
     }
 

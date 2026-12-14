@@ -28,7 +28,7 @@ final class HotKeyRecorderButton: NSButton {
     var onShortcut: ((HotKeyShortcut) -> Void)?
 
     private var shortcut = HotKeyShortcut.controlSpace
-    private var isCapturing = false
+    private(set) var isCapturing = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)

@@ -49,6 +49,10 @@ enum TranslationLanguage: String, Codable, CaseIterable, Identifiable {
 
 enum TranslationModelPreset: String, Codable, CaseIterable, Identifiable {
     case gpt6Luna = "gpt-6-luna"
+    case gpt61Terra = "gpt-6.1-terra"
+    case gpt62Sol = "gpt-6.2-sol"
+    case gpt63Astra = "gpt-6.3-astra"
+    case gpt62Astra = "gpt-6.2-astra"
     case gpt61Sol = "gpt-6.1-sol"
     case gpt6Sol = "gpt-6-sol"
     case gpt6Astra = "gpt-6-astra"
@@ -61,14 +65,22 @@ enum TranslationModelPreset: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    static var allCases: [TranslationModelPreset] {
-        [.gpt6Luna, .gpt61Sol, .gpt6Sol, .gpt6Astra]
-    }
+    static let latest: [Self] = [.gpt6Luna, .gpt61Terra, .gpt62Sol, .gpt63Astra]
+    static let previous: [Self] = [.gpt61Sol, .gpt6Sol, .gpt62Astra, .gpt6Astra]
+    static let allCases = latest + previous
 
     var displayName: String {
         switch self {
         case .gpt6Luna:
             return "GPT-6 Luna"
+        case .gpt61Terra:
+            return "GPT-6.1 Terra"
+        case .gpt62Sol:
+            return "GPT-6.2 Sol"
+        case .gpt63Astra:
+            return "GPT-6.3 Astra"
+        case .gpt62Astra:
+            return "GPT-6.2 Astra"
         case .gpt61Sol:
             return "GPT-6.1 Sol"
         case .gpt6Sol:
@@ -90,11 +102,8 @@ enum TranslationModelPreset: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// The current model that plays the same role as a retired one.
-    ///
-    /// Matched by role, never by name. GPT-6 moved `Sol` from the top of the 5.6 line down to the
-    /// middle and put `Astra` above it, so mapping `Sol` to `Sol` would quietly drop someone from
-    /// the best model to the mid one. There is no GPT-6 `Terra`; that tier is now `Sol`.
+    /// Preserve the original version 11 migration. New models in the picker must not
+    /// silently change the tier or cost of an existing installation.
     var currentEquivalent: TranslationModelPreset {
         switch self {
         case .gpt54Nano, .gpt56Luna:
@@ -103,7 +112,7 @@ enum TranslationModelPreset: String, Codable, CaseIterable, Identifiable {
             return .gpt6Sol
         case .gpt54, .gpt56Sol:
             return .gpt6Astra
-        case .gpt6Luna, .gpt61Sol, .gpt6Sol, .gpt6Astra:
+        case .gpt6Luna, .gpt61Terra, .gpt62Sol, .gpt63Astra, .gpt62Astra, .gpt61Sol, .gpt6Sol, .gpt6Astra:
             return self
         }
     }
@@ -140,6 +149,8 @@ struct AppConfiguration: Codable, Equatable {
         case translateHotKey
         case dictateHotKey
         case smartHotKey
+        case rightControlDictation
+        case rightShiftTranslation
         case launchAtLogin
 
         // Read-only, for configurations written before dictation became two modes.
@@ -172,6 +183,8 @@ struct AppConfiguration: Codable, Equatable {
     var translateHotKey: HotKeyShortcut = Self.defaultTranslateHotKey
     var dictateHotKey: HotKeyShortcut = Self.defaultDictateHotKey
     var smartHotKey: HotKeyShortcut = Self.defaultSmartHotKey
+    var rightControlDictation = true
+    var rightShiftTranslation = true
     var launchAtLogin = false
 
     init() {}
@@ -205,6 +218,9 @@ struct AppConfiguration: Codable, Equatable {
             let legacyEntries = try container.decodeIfPresent([LegacyPronunciationDictionaryEntry].self, forKey: .pronunciationDictionary) ?? []
             preferredTerms = Self.normalizedPreferredTerms(legacyEntries.compactMap(\.preferred))
         }
+
+        rightControlDictation = try container.decodeIfPresent(Bool.self, forKey: .rightControlDictation) ?? true
+        rightShiftTranslation = try container.decodeIfPresent(Bool.self, forKey: .rightShiftTranslation) ?? true
 
         let decodedTranslateHotKey = try container.decodeIfPresent(HotKeyShortcut.self, forKey: .translateHotKey)
         let decodedDictateHotKey = try container.decodeIfPresent(HotKeyShortcut.self, forKey: .dictateHotKey)
@@ -253,7 +269,24 @@ struct AppConfiguration: Codable, Equatable {
         try container.encode(translateHotKey, forKey: .translateHotKey)
         try container.encode(dictateHotKey, forKey: .dictateHotKey)
         try container.encode(smartHotKey, forKey: .smartHotKey)
+        try container.encode(rightControlDictation, forKey: .rightControlDictation)
+        try container.encode(rightShiftTranslation, forKey: .rightShiftTranslation)
         try container.encode(launchAtLogin, forKey: .launchAtLogin)
+    }
+
+    var hotKeyBindings: [HotKeyBinding] {
+        var bindings = DictationMode.allCases.map { HotKeyBinding(shortcut: hotKey(for: $0), mode: $0) }
+        if rightControlDictation {
+            bindings.append(HotKeyBinding(shortcut: .rightControl, mode: .dictate))
+        }
+        if rightShiftTranslation {
+            bindings.append(HotKeyBinding(shortcut: .rightShift, mode: .translate))
+        }
+        return bindings
+    }
+
+    func shortcutLabel(for mode: DictationMode) -> String {
+        hotKeyBindings.filter { $0.mode == mode }.map { $0.shortcut.displayName }.joined(separator: " or ")
     }
 
     func hotKey(for mode: DictationMode) -> HotKeyShortcut {

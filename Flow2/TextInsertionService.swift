@@ -76,6 +76,9 @@ struct PasteboardSnapshot {
 
 @MainActor
 final class TextInsertionService {
+    // A paste or terminal keystroke from an earlier take can land during a new hold.
+    nonisolated static let insertionEventTag: Int64 = 0x464C4F5732
+
     /// How long the transcript stays on the pasteboard after Cmd+V is posted.
     private static let pasteSettleDelay: TimeInterval = 1
 
@@ -342,6 +345,7 @@ final class TextInsertionService {
         guard let source = CGEventSource(stateID: eventSourceState) else {
             throw TextInsertionError.eventSourceUnavailable
         }
+        source.userData = Self.insertionEventTag
 
         guard let commandDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Command), keyDown: true),
               let vDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
@@ -459,10 +463,12 @@ final class TextInsertionService {
         }
 
         let frontmostAppName = targetApp?.localizedName ?? NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown"
-        let eventSourceState = CGEventSourceStateID.combinedSessionState
+        // The user's hand may already be on Ctrl or Shift for the next recording.
+        let eventSourceState = CGEventSourceStateID.privateState
         guard let source = CGEventSource(stateID: eventSourceState) else {
             throw TextInsertionError.eventSourceUnavailable
         }
+        source.userData = Self.insertionEventTag
 
         let chunks = Self.typingChunks(of: text)
         for chunk in chunks {
@@ -472,6 +478,8 @@ final class TextInsertionService {
                 throw TextInsertionError.keyEventUnavailable
             }
 
+            keyDown.flags = []
+            keyUp.flags = []
             keyDown.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
             keyUp.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
             keyDown.post(tap: .cghidEventTap)

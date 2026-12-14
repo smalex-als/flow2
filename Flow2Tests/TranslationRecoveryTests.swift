@@ -54,7 +54,7 @@ final class TranslationRecoveryTests: XCTestCase {
         XCTAssertEqual(inserted, [])
         XCTAssertEqual(viewModel.transcript, "Original text")
         XCTAssertEqual(try store.load().map(\.text), ["Original text"])
-        XCTAssertEqual(viewModel.workflowPhase, .idle)
+        XCTAssertFalse(viewModel.isBusy)
         XCTAssertTrue(preview.model.isTranslationFailure)
         XCTAssertTrue(preview.isShowing)
         XCTAssertFalse(preview.hasKeyboardFocus)
@@ -82,7 +82,7 @@ final class TranslationRecoveryTests: XCTestCase {
         XCTAssertEqual(try store.load().map(\.text), ["Another entry", "Translated text"])
         XCTAssertEqual(viewModel.transcriptHistory.last?.id, originalID)
         XCTAssertFalse(preview.isShowing)
-        XCTAssertEqual(viewModel.workflowPhase, .idle)
+        XCTAssertFalse(viewModel.isBusy)
     }
 
     func testRepeatedFailureKeepsOneOriginalAndRecoveryAvailable() async throws {
@@ -94,7 +94,7 @@ final class TranslationRecoveryTests: XCTestCase {
         XCTAssertEqual(try store.load().map(\.text), ["Original text"])
         XCTAssertTrue(preview.isShowing)
         XCTAssertFalse(preview.model.isWorking)
-        XCTAssertEqual(viewModel.workflowPhase, .idle)
+        XCTAssertFalse(viewModel.isBusy)
     }
 
     func testCopyAndDismissPreserveOriginalWithoutInsertion() async throws {
@@ -122,7 +122,7 @@ final class TranslationRecoveryTests: XCTestCase {
 
         XCTAssertEqual(viewModel.transcript, "Translated text")
         XCTAssertEqual(inserted, [])
-        XCTAssertEqual(viewModel.workflowPhase, .idle)
+        XCTAssertFalse(viewModel.isBusy)
     }
 
     func testPlainDictationStillInsertsWithoutTranslation() async {
