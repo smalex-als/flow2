@@ -150,7 +150,8 @@ struct AppConfiguration: Codable, Equatable {
         case dictateHotKey
         case smartHotKey
         case rightControlDictation
-        case rightShiftTranslation
+        case rightCommandTranslation
+        case rightShiftTranslation // Read-only preference from the previous shortcut.
         case launchAtLogin
 
         // Read-only, for configurations written before dictation became two modes.
@@ -184,7 +185,7 @@ struct AppConfiguration: Codable, Equatable {
     var dictateHotKey: HotKeyShortcut = Self.defaultDictateHotKey
     var smartHotKey: HotKeyShortcut = Self.defaultSmartHotKey
     var rightControlDictation = true
-    var rightShiftTranslation = true
+    var rightCommandTranslation = true
     var launchAtLogin = false
 
     init() {}
@@ -220,7 +221,9 @@ struct AppConfiguration: Codable, Equatable {
         }
 
         rightControlDictation = try container.decodeIfPresent(Bool.self, forKey: .rightControlDictation) ?? true
-        rightShiftTranslation = try container.decodeIfPresent(Bool.self, forKey: .rightShiftTranslation) ?? true
+        rightCommandTranslation = try container.decodeIfPresent(Bool.self, forKey: .rightCommandTranslation)
+            ?? container.decodeIfPresent(Bool.self, forKey: .rightShiftTranslation)
+            ?? true
 
         let decodedTranslateHotKey = try container.decodeIfPresent(HotKeyShortcut.self, forKey: .translateHotKey)
         let decodedDictateHotKey = try container.decodeIfPresent(HotKeyShortcut.self, forKey: .dictateHotKey)
@@ -270,7 +273,7 @@ struct AppConfiguration: Codable, Equatable {
         try container.encode(dictateHotKey, forKey: .dictateHotKey)
         try container.encode(smartHotKey, forKey: .smartHotKey)
         try container.encode(rightControlDictation, forKey: .rightControlDictation)
-        try container.encode(rightShiftTranslation, forKey: .rightShiftTranslation)
+        try container.encode(rightCommandTranslation, forKey: .rightCommandTranslation)
         try container.encode(launchAtLogin, forKey: .launchAtLogin)
     }
 
@@ -279,8 +282,8 @@ struct AppConfiguration: Codable, Equatable {
         if rightControlDictation {
             bindings.append(HotKeyBinding(shortcut: .rightControl, mode: .dictate))
         }
-        if rightShiftTranslation {
-            bindings.append(HotKeyBinding(shortcut: .rightShift, mode: .translate))
+        if rightCommandTranslation {
+            bindings.append(HotKeyBinding(shortcut: .rightCommand, mode: .translate))
         }
         return bindings
     }

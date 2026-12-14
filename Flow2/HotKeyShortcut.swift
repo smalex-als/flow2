@@ -38,12 +38,12 @@ struct HotKeyShortcut: Codable, Equatable, Hashable {
         keyCode: UInt32(kVK_RightControl), modifiers: [], keyDisplay: "Right Ctrl"
     )
 
-    static let rightShift = HotKeyShortcut(
-        keyCode: UInt32(kVK_RightShift), modifiers: [], keyDisplay: "Right Shift"
+    static let rightCommand = HotKeyShortcut(
+        keyCode: UInt32(kVK_RightCommand), modifiers: [], keyDisplay: "Right Command"
     )
 
     var isStandaloneModifier: Bool {
-        self == .rightControl || self == .rightShift
+        self == .rightControl || self == .rightCommand
     }
 
     static let controlSpace = HotKeyShortcut(

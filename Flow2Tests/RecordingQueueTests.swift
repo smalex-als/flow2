@@ -117,14 +117,14 @@ final class RecordingQueueTests: XCTestCase {
     func testInsertionFinishingCannotResetNextHotKeyRecordingOrChangeItsTarget() async throws {
         duringInsertion = { [unowned self] in
             target = NSRunningApplication.current
-            await model.startRecordingFromHotKey(HotKeyBinding(shortcut: .rightShift, mode: .translate))
+            await model.startRecordingFromHotKey(HotKeyBinding(shortcut: .rightCommand, mode: .translate))
             XCTAssertTrue(model.statusText.hasPrefix("Recording"))
             target = nil
         }
         await record(.dictate)
         XCTAssertEqual(model.recordingMode, .translate)
         XCTAssertTrue(model.statusText.hasPrefix("Recording"))
-        await model.stopRecordingFromHotKey(.rightShift, discard: false)
+        await model.stopRecordingFromHotKey(.rightCommand, discard: false)
         XCTAssertEqual(events, [
             "transcribe take-1 A", "insert take-1", "done take-1",
             "transcribe take-2 A", "translate take-2 en"

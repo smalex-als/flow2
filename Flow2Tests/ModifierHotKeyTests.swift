@@ -15,14 +15,17 @@ final class ModifierHotKeyTests: XCTestCase {
 
     func testOnlyUnaccompaniedRightModifiersQualify() {
         XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightControl, .control)), .down(.rightControl))
-        XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightShift, [.shift, .capsLock])), .down(.rightShift))
-        XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightShift, [])), .up(.rightShift))
+        XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightCommand, [.command, .capsLock])), .down(.rightCommand))
+        XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightCommand, [])), .up(.rightCommand))
         XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightControl, [])), .up(.rightControl))
         XCTAssertEqual(ModifierKeyEvent(flags(kVK_Shift, .shift)), .interrupted)
+        XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightShift, .shift)), .interrupted)
+        XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightShift, [])), .interrupted)
+        XCTAssertEqual(ModifierKeyEvent(flags(kVK_Command, .command)), .interrupted)
         XCTAssertEqual(ModifierKeyEvent(flags(kVK_Control, .control)), .interrupted)
-        XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightShift, [.shift, .command])), .interrupted)
-        let left = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICELSHIFTKEYMASK))
-        XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightShift, [.shift, left])), .interrupted)
+        XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightCommand, [.shift, .command])), .interrupted)
+        let left = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICELCMDKEYMASK))
+        XCTAssertEqual(ModifierKeyEvent(flags(kVK_RightCommand, [.command, left])), .interrupted)
     }
 
     func testPressStartsImmediatelyAndChordCancelsOnce() {
@@ -36,11 +39,14 @@ final class ModifierHotKeyTests: XCTestCase {
         XCTAssertEqual(presses, [.dictate])
         monitor.handle(.down(.rightControl))
         monitor.handle(.up(.rightControl))
-        monitor.handle(.down(.rightShift))
+        monitor.handle(flags(kVK_RightShift, .shift))
+        monitor.handle(flags(kVK_RightShift, []))
+        XCTAssertEqual(presses, [.dictate])
+        monitor.handle(flags(kVK_RightCommand, .command))
         XCTAssertEqual(presses, [.dictate, .translate])
         monitor.handle(.interrupted)
-        monitor.handle(.up(.rightShift))
-        XCTAssertEqual(releases, [.rightControl, .rightShift])
+        monitor.handle(.up(.rightCommand))
+        XCTAssertEqual(releases, [.rightControl, .rightCommand])
         XCTAssertEqual(discarded, [false, true])
     }
 
@@ -119,7 +125,7 @@ final class ModifierHotKeyTests: XCTestCase {
         let model = AppViewModel(recorder: recorder)
         recorder.duringStartup = { [unowned model] in
             await model.stopRecordingFromHotKey(.rightControl, discard: false)
-            await model.startRecordingFromHotKey(HotKeyBinding(shortcut: .rightShift, mode: .translate))
+            await model.startRecordingFromHotKey(HotKeyBinding(shortcut: .rightCommand, mode: .translate))
         }
         await model.startRecordingFromHotKey(HotKeyBinding(shortcut: .rightControl, mode: .dictate))
         XCTAssertEqual(recorder.starts, 1)
@@ -127,7 +133,7 @@ final class ModifierHotKeyTests: XCTestCase {
         await model.stopRecordingFromHotKey(.rightControl, discard: true)
         XCTAssertEqual(model.recordingPhase, .recording)
         recorder.currentDuration = 2
-        await model.stopRecordingFromHotKey(.rightShift, discard: true)
+        await model.stopRecordingFromHotKey(.rightCommand, discard: true)
         XCTAssertEqual(recorder.discards, 1)
         XCTAssertEqual(model.recordingPhase, .idle)
     }

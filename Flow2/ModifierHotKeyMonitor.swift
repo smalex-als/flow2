@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 import IOKit.hidsystem
 
-/// Only standalone right-side presses qualify. The shared Shift/Control flag stays set
+/// Only standalone right-side presses qualify. The shared Command/Control flag stays set
 /// when both sides are held, so also check the device-specific left-side bit.
 enum ModifierKeyEvent: Equatable {
     case down(HotKeyShortcut)
@@ -21,8 +21,8 @@ enum ModifierKeyEvent: Equatable {
         switch Int(event.keyCode) {
         case kVK_RightControl:
             (shortcut, flag, leftMask) = (.rightControl, .control, UInt(NX_DEVICELCTLKEYMASK))
-        case kVK_RightShift:
-            (shortcut, flag, leftMask) = (.rightShift, .shift, UInt(NX_DEVICELSHIFTKEYMASK))
+        case kVK_RightCommand:
+            (shortcut, flag, leftMask) = (.rightCommand, .command, UInt(NX_DEVICELCMDKEYMASK))
         default:
             self = .interrupted
             return

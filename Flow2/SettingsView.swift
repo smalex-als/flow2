@@ -232,7 +232,7 @@ private struct ShortcutsSettingsTab: View {
 
             Section {
                 Toggle("Right Ctrl for Dictate", isOn: viewModel.binding(\.rightControlDictation))
-                Toggle("Right Shift for Dictate & Translate", isOn: viewModel.binding(\.rightShiftTranslation))
+                Toggle("Right Command for Dictate & Translate", isOn: viewModel.binding(\.rightCommandTranslation))
             } header: {
                 Text("Additional shortcuts")
             } footer: {

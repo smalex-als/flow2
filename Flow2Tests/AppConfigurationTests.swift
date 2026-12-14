@@ -54,16 +54,29 @@ final class AppConfigurationTests: XCTestCase {
             HotKeyBinding(shortcut: .controlSpace, mode: .translate),
             HotKeyBinding(shortcut: .optionCommandSpace, mode: .smart),
             HotKeyBinding(shortcut: .rightControl, mode: .dictate),
-            HotKeyBinding(shortcut: .rightShift, mode: .translate)
+            HotKeyBinding(shortcut: .rightCommand, mode: .translate)
         ])
         configuration.rightControlDictation = false
         configuration.dictateHotKey = .shiftCommandSpace
         let restored = try JSONDecoder().decode(AppConfiguration.self, from: JSONEncoder().encode(configuration))
         XCTAssertEqual(restored.shortcutLabel(for: .dictate), "⇧⌘Space")
-        XCTAssertEqual(restored.shortcutLabel(for: .translate), "⌃Space or Right Shift")
+        XCTAssertEqual(restored.shortcutLabel(for: .translate), "⌃Space or Right Command")
         XCTAssertEqual(configuration, restored)
-        configuration.rightShiftTranslation = false
+        configuration.rightCommandTranslation = false
         XCTAssertEqual(configuration.hotKeyBindings.count, 3)
+    }
+
+    func testRightCommandInheritsOldToggleAndOnlyWritesNewPreference() throws {
+        let disabled = try decode(#"{ "rightShiftTranslation": false }"#)
+        XCTAssertFalse(disabled.rightCommandTranslation)
+        XCTAssertEqual(disabled.shortcutLabel(for: .translate), "⌃Space")
+        let data = try JSONEncoder().encode(disabled)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(json["rightShiftTranslation"])
+        XCTAssertEqual(json["rightCommandTranslation"] as? Bool, false)
+
+        let enabled = try decode(#"{ "rightShiftTranslation": false, "rightCommandTranslation": true }"#)
+        XCTAssertEqual(enabled.shortcutLabel(for: .translate), "⌃Space or Right Command")
     }
 
     func testTranslatingMainShortcutBecomesTheTranslateMode() throws {

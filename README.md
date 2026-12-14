@@ -11,7 +11,7 @@ intent afterwards, so the mode is the key, not a setting.
 | Mode | Default shortcut | Result |
 | --- | --- | --- |
 | **Dictate** | `⌃⌥Space` or Right Ctrl | The transcript exactly as recognized, in the language you spoke |
-| **Dictate & Translate** | `⌃Space` or Right Shift | The transcript in your target language |
+| **Dictate & Translate** | `⌃Space` or Right Command | The transcript in your target language |
 | **Smart Dictate** | `⌥⌘Space` | Nothing, until you accept it — the transcript appears in a panel first |
 
 `Dictate` never sends your text to a second model. `Dictate & Translate` always does — you held
@@ -19,12 +19,12 @@ that key on purpose. `Smart Dictate` sends it only when you press one of the pan
 
 Existing installations keep their saved combinations. In `Settings → Shortcuts`, click a field
 to change a combination. The two switches under **Additional shortcuts** let you turn Right Ctrl
-and Right Shift on or off independently.
+and Right Command on or off independently.
 
 The recording indicator appears as soon as you press the shortcut. If you release it before
 250 ms of audio, Flow2 discards the take and keeps the indicator visible for another 300 ms.
 The microphone stops on release. Press again during that interval to start a fresh take in
-the same panel. Pressing another key or clicking while holding Right Ctrl or Right Shift
+the same panel. Pressing another key or clicking while holding Right Ctrl or Right Command
 cancels the take immediately.
 Single modifiers need Accessibility access for use in other apps.
 
@@ -158,7 +158,7 @@ you leave the tab.
 
 - **General** — OpenAI API key, translation languages (`From` / `To`) and model, `Launch Flow2 at login`
 - **Dictionary** — preferred terms, one per line
-- **Shortcuts** — one combination per mode plus optional Right Ctrl and Right Shift bindings
+- **Shortcuts** — one combination per mode plus optional Right Ctrl and Right Command bindings
 - **Permissions** — `Accessibility` and `Microphone` status, the buttons that ask for them, and the
   path of this copy of the app
 - **Diagnostics** — the outcome of the last insertion and the debug log
